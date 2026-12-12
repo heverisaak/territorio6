@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Territorios - Bernardo de Irigoyen</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body, html, #map { width: 100%; height: 100%; font-family: Arial, sans-serif; }
+
+    .panel {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      z-index: 1000;
+      background: rgba(255, 255, 255, 0.96);
+      padding: 10px;
+      border-radius: 12px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    button, select, textarea, input {
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid #ccc;
+      background: #fff;
+      font-size: 14px;
+      font-family: inherit;
+    }
+
+    button { cursor: pointer; }
+    button.primario { background: #1a73e8; color: #fff; border-color: #1a73e8; }
+    button.peligro { background: #c5221f; color: #fff; border-color: #c5221f; }
+    button.secundario { background: #f1f3f4; color: #202124; border-color: #dadce0; }
+
+    .estado {
+      margin-left: auto;
+      font-size: 12px;
+      font-weight: bold;
+      color: #137333;
+      cursor: pointer;
+    }
+
+    .modal-fondo {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 2000;
+      background: rgba(0, 0, 0, 0.45);
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .modal-fondo.activo { display: flex; }
+
+    .modal-caja {
+      width: 100%;
+      max-width: 390px;
+      background: #fff;
+      border-radius: 14px;
+      padding: 16px;
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.3);
+    }
+
+    .modal-titulo {
+      font-size: 15px;
+      font-weight: bold;
+      margin-bottom: 8px;
+      color: #333;
+    }
+
+    .descripcion-principal {
+      background: #f1f5f9;
+      border-left: 4px solid #1e8e3e;
+      border-radius: 8px;
+      padding: 12px;
+      font-size: 16px;
+      font-weight: 600;
+      line-height: 1.4;
+      color: #111;
+      margin-bottom: 12px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .sub-etiqueta {
+      display: block;
+      font-size: 12px;
+      color: #555;
+      margin-bottom: 6px;
+    }
+
+    textarea, input[type="text"] {
+      width: 100%;
+      margin-bottom: 12px;
+    }
+
+    textarea {
+      min-height: 85px;
+      resize: vertical;
+    }
+
+    .modal-acciones {
+      display: flex;
+      gap: 8px;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+    }
+
+    .ayuda-sync {
+      font-size: 12px;
+      color: #444;
+      line-height: 1.4;
+      margin-bottom: 10px;
+      background: #f8f9fa;
+      padding: 10px;
+      border-radius: 8px;
+    }
+  </style>
+</head>
+<body>
+  <div class="panel">
+    <select id="ciudad">
+      <option value="-26.2564,-53.6431">Bernardo de Irigoyen (Misiones)</option>
+    </select>
+    <button id="btnBajar" class="primario">Bajar Ciudad</button>
+    <button id="btnSatelite">Satélite</button>
+    <button id="btnCalles">Calles</button>
+    <button id="btnZoom20">Zoom 20</button>
+    <button id="btnGPS">GPS</button>
+    <button id="btnConfigSync" class="secundario" title="Configurar sincronización">Sync</button>
+    <span id="estado" class="estado">Listo</span>
+  </div>
+
+  <div id="map"></div>
+
+  <!-- Modal de descripción del punto -->
+  <div id="modalFondo" class="modal-fondo">
+    <div class="modal-caja">
+      <div id="modalTitulo" class="modal-titulo">Descripción</div>
+      <div id="vistaDescripcion" class="descripcion-principal" style="display:none;"></div>
+      <label id="etiquetaInput" for="inputDescripcion" class="sub-etiqueta">Escribir o modificar descripción:</label>
+      <textarea id="inputDescripcion" placeholder="Escribí aquí la descripción del punto..."></textarea>
+      <div class="modal-acciones">
+        <button id="btnEliminarPunto" class="peligro" style="display:none;">Eliminar punto</button>
+        <button id="btnCancelar">Cerrar</button>
+        <button id="btnGuardarDesc" class="primario">Guardar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal de configuración de sincronización online -->
+  <div id="modalSyncFondo" class="modal-fondo">
+    <div class="modal-caja">
+      <div class="modal-titulo">Sincronización en vivo (Firebase)</div>
+      <div class="ayuda-sync">
+        Pegá acá la URL de tu <b>Firebase Realtime Database</b> (termina en <code>.firebaseio.com</code>) para que todos los celulares y compus sincronicen los puntos en tiempo real.
+      </div>
+      <label for="inputDbUrl" class="sub-etiqueta">URL de la base de datos:</label>
+      <input type="text" id="inputDbUrl" placeholder="https://tu-proyecto-default-rtdb.firebaseio.com" />
+      <div class="modal-acciones">
+        <button id="btnCerrarSync">Cerrar</button>
+        <button id="btnGuardarSync" class="primario">Guardar y Sincronizar</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const RUTA_PUNTOS = '/puntos.json';
+    const CLAVE_LOCAL = 'territorios_irigoyen_aurora_boreal_v1';
+    const CLAVE_DB_URL = 'territorios_irigoyen_db_url_v1';
+
+    const params = new URLSearchParams(window.location.search);
+    const dbParam = params.get('db');
+    if (dbParam && dbParam.startsWith('http')) {
+      localStorage.setItem(CLAVE_DB_URL, dbParam.replace(/\/+$/, ''));
+    }
+
+    function obtenerDbUrl() {
+      return (localStorage.getItem(CLAVE_DB_URL) || '').trim().replace(/\/+$/, '');
+    }
+
+    const coordsIniciales = [-26.2564, -53.6431];
+    const map = L.map('map', { maxZoom: 23 }).setView(coordsIniciales, 16);
+
+    const satelite = L.tileLayer(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      { maxNativeZoom: 20, maxZoom: 23, attribution: 'Esri' }
+    );
+    const calles = L.tileLayer(
+      'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
+      { maxNativeZoom: 20, maxZoom: 23, attribution: 'CartoDB' }
+    );
+
+    satelite.addTo(map);
+    let capaActual = satelite;
+
+    document.getElementById('btnSatelite').onclick = () => {
+      map.removeLayer(capaActual);
+      satelite.addTo(map);
+      capaActual = satelite;
+    };
+    document.getElementById('btnCalles').onclick = () => {
+      map.removeLayer(capaActual);
+      calles.addTo(map);
+      capaActual = calles;
+    };
+    document.getElementById('btnZoom20').onclick = () => map.setZoom(20);
+    document.getElementById('btnGPS').onclick = () => map.locate({ setView: true, maxZoom: 18 });
+
+    let puntos = [];
+    try {
+      const guardados = JSON.parse(localStorage.getItem(CLAVE_LOCAL) || '[]');
+      if (Array.isArray(guardados)) puntos = guardados;
+    } catch (_) {
+      puntos = [];
+    }
+
+    const marcadores = [];
+    const estadoEl = document.getElementById('estado');
+
+    let modoActual = null;
+    let latLngPendiente = null;
+    let idPuntoSeleccionado = null;
+
+    const modalFondo = document.getElementById('modalFondo');
+    const modalTitulo = document.getElementById('modalTitulo');
+    const vistaDescripcion = document.getElementById('vistaDescripcion');
+    const etiquetaInput = document.getElementById('etiquetaInput');
+    const inputDescripcion = document.getElementById('inputDescripcion');
+    const btnGuardarDesc = document.getElementById('btnGuardarDesc');
+    const btnEliminarPunto = document.getElementById('btnEliminarPunto');
+    const btnCancelar = document.getElementById('btnCancelar');
+
+    const modalSyncFondo = document.getElementById('modalSyncFondo');
+    const inputDbUrl = document.getElementById('inputDbUrl');
+
+    function abrirModalSync() {
+      inputDbUrl.value = obtenerDbUrl();
+      modalSyncFondo.classList.add('activo');
+    }
+
+    document.getElementById('btnConfigSync').onclick = abrirModalSync;
+    estadoEl.onclick = abrirModalSync;
+    document.getElementById('btnCerrarSync').onclick = () => modalSyncFondo.classList.remove('activo');
+    modalSyncFondo.onclick = (e) => {
+      if (e.target === modalSyncFondo) modalSyncFondo.classList.remove('activo');
+    };
+    document.getElementById('btnGuardarSync').onclick = async () => {
+      const limpia = inputDbUrl.value.trim().replace(/\/+$/, '');
+      localStorage.setItem(CLAVE_DB_URL, limpia);
+      modalSyncFondo.classList.remove('activo');
+      await sincronizar();
+    };
+
+    function setEstado(texto, color = '#137333') {
+      estadoEl.textContent = texto;
+      estadoEl.style.color = color;
+    }
+
+    function guardarLocal() {
+      localStorage.setItem(CLAVE_LOCAL, JSON.stringify(puntos));
+    }
+
+    function abrirModalNuevo(latlng) {
+      modoActual = 'nuevo';
+      latLngPendiente = latlng;
+      idPuntoSeleccionado = null;
+      modalTitulo.textContent = 'Nuevo punto';
+      vistaDescripcion.style.display = 'none';
+      etiquetaInput.textContent = 'Descripción del punto:';
+      inputDescripcion.value = '';
+      btnEliminarPunto.style.display = 'none';
+      btnGuardarDesc.textContent = 'Guardar';
+      modalFondo.classList.add('activo');
+      setTimeout(() => inputDescripcion.focus(), 60);
+    }
+
+    function abrirModalVer(punto) {
+      modoActual = 'ver';
+      latLngPendiente = null;
+      idPuntoSeleccionado = punto.id;
+      modalTitulo.textContent = 'Descripción guardada';
+
+      const textoActual = typeof punto.descripcion === 'string' ? punto.descripcion : '';
+      vistaDescripcion.style.display = 'block';
+      vistaDescripcion.textContent = textoActual.trim() ? textoActual : '(Sin descripción)';
+
+      etiquetaInput.textContent = 'Editar descripción:';
+      inputDescripcion.value = textoActual;
+      btnEliminarPunto.style.display = 'inline-block';
+      btnGuardarDesc.textContent = 'Guardar';
+      modalFondo.classList.add('activo');
+    }
+
+    function cerrarModal() {
+      modalFondo.classList.remove('activo');
+      modoActual = null;
+      latLngPendiente = null;
+      idPuntoSeleccionado = null;
+      inputDescripcion.value = '';
+    }
+
+    btnCancelar.onclick = cerrarModal;
+    modalFondo.onclick = (e) => {
+      if (e.target === modalFondo) cerrarModal();
+    };
+
+    btnGuardarDesc.onclick = async () => {
+      const textoLimpio = inputDescripcion.value.trim();
+      const ahora = Date.now();
+
+      if (modoActual === 'nuevo' && latLngPendiente) {
+        const nuevoPunto = {
+          id: `${ahora}_${Math.random().toString(36).slice(2, 8)}`,
+          lat: latLngPendiente.lat,
+          lng: latLngPendiente.lng,
+          descripcion: textoLimpio,
+          borrado: false,
+          actualizado: ahora
+        };
+        puntos.push(nuevoPunto);
+        guardarLocal();
+        redibujarTodos();
+        cerrarModal();
+        await sincronizar();
+        return;
+      }
+
+      if (modoActual === 'ver' && idPuntoSeleccionado) {
+        const idx = puntos.findIndex(p => p.id === idPuntoSeleccionado);
+        if (idx !== -1) {
+          puntos[idx] = {
+            ...puntos[idx],
+            descripcion: textoLimpio,
+            borrado: false,
+            actualizado: ahora
+          };
+          guardarLocal();
+          redibujarTodos();
+          cerrarModal();
+          await sincronizar();
+        }
+      }
+    };
+
+    btnEliminarPunto.onclick = async () => {
+      if (!idPuntoSeleccionado) return;
+      const idx = puntos.findIndex(p => p.id === idPuntoSeleccionado);
+      if (idx !== -1) {
+        puntos[idx] = {
+          ...puntos[idx],
+          borrado: true,
+          actualizado: Date.now()
+        };
+        guardarLocal();
+        redibujarTodos();
+        cerrarModal();
+        await sincronizar();
+      }
+    };
+
+    function dibujarPunto(p) {
+      const marker = L.circleMarker([p.lat, p.lng], {
+        radius: 9,
+        color: '#ffffff',
+        weight: 2,
+        fillColor: '#1e8e3e',
+        fillOpacity: 1
+      }).addTo(map);
+
+      marker.on('click', (ev) => {
+        L.DomEvent.stopPropagation(ev);
+        const actual = puntos.find(item => item.id === p.id) || p;
+        abrirModalVer(actual);
+      });
+
+      marcadores.push(marker);
+    }
+
+    function redibujarTodos() {
+      marcadores.forEach(m => map.removeLayer(m));
+      marcadores.length = 0;
+      puntos.filter(p => !p.borrado).forEach(dibujarPunto);
+    }
+
+    map.on('click', (e) => {
+      abrirModalNuevo(e.latlng);
+    });
+
+    function fusionarPuntos(locales, remotos) {
+      const mapa = new Map();
+
+      for (const p of (Array.isArray(locales) ? locales : [])) {
+        if (p && p.id) mapa.set(p.id, { ...p });
+      }
+
+      for (const r of (Array.isArray(remotos) ? remotos : [])) {
+        if (!r || !r.id) continue;
+        const local = mapa.get(r.id);
+        if (!local || (r.actualizado || 0) >= (local.actualizado || 0)) {
+          mapa.set(r.id, { ...r });
+        }
+      }
+
+      return Array.from(mapa.values());
+    }
+
+    async function sincronizar() {
+      guardarLocal();
+      redibujarTodos();
+
+      const dbUrl = obtenerDbUrl();
+      if (!dbUrl) {
+        setEstado('Configurar Sync · Local', '#b06000');
+        return;
+      }
+
+      if (!navigator.onLine) {
+        setEstado('Offline · Guardado', '#5f6368');
+        return;
+      }
+
+      try {
+        const resGet = await fetch(`${dbUrl}${RUTA_PUNTOS}`);
+        if (!resGet.ok) {
+          setEstado('Error lectura Firebase', '#c5221f');
+          return;
+        }
+        const remotos = await resGet.json();
+        puntos = fusionarPuntos(puntos, remotos);
+        guardarLocal();
+        redibujarTodos();
+
+        const resPut = await fetch(`${dbUrl}${RUTA_PUNTOS}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(puntos)
+        });
+
+        if (!resPut.ok) {
+          setEstado('Error escritura Firebase', '#c5221f');
+          return;
+        }
+
+        setEstado('Online · Sincronizado', '#137333');
+      } catch (_) {
+        setEstado('Sin conexión · Local', '#5f6368');
+      }
+    }
+
+    document.getElementById('btnBajar').onclick = async () => {
+      setEstado('Guardando zona...', '#1a73e8');
+      const bounds = map.getBounds();
+      const zooms = [16, 17, 18];
+      let guardadas = 0;
+
+      for (const z of zooms) {
+        const minTile = map.project(bounds.getNorthWest(), z).divideBy(256).floor();
+        const maxTile = map.project(bounds.getSouthEast(), z).divideBy(256).floor();
+        for (let x = minTile.x; x <= maxTile.x; x++) {
+          for (let y = minTile.y; y <= maxTile.y; y++) {
+            const url = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
+            try {
+              await fetch(url, { mode: 'no-cors' });
+              guardadas++;
+            } catch (_) {}
+          }
+        }
+      }
+
+      setEstado(`Zona recorrida (${guardadas})`, '#137333');
+    };
+
+    redibujarTodos();
+    sincronizar();
+    setInterval(sincronizar, 4000);
+    window.addEventListener('online', sincronizar);
+    window.addEventListener('offline', () => setEstado('Offline · Guardado', '#5f6368'));
+  </script>
+</body>
+</html>
